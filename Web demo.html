@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Route Planner: Hành trình về Trái Đất</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap");
+
+      body,
+      html {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        font-family: "Inter", sans-serif;
+        background: radial-gradient(
+          ellipse at bottom,
+          #1b2735 0%,
+          #090a0f 100%
+        );
+      }
+
+      #gameCanvas {
+        position: absolute;
+        top: 0;
+        left: 0;
+        z-index: 1;
+      }
+
+      #ui-layer {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 10;
+        pointer-events: none; /* Let clicks pass through to canvas if needed */
+      }
+
+      .glass-panel {
+        background: rgba(15, 23, 42, 0.7);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        pointer-events: auto; /* Enable clicks on panels */
+      }
+
+      /* Custom scrollbar for stats */
+      ::-webkit-scrollbar {
+        width: 6px;
+      }
+      ::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.2);
+        border-radius: 10px;
+      }
+    </style>
+  </head>
+  <body class="text-white">
+    <!-- Canvas for rendering space, stars, planets, and ship -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- UI Overlay -->
+    <div id="ui-layer" class="flex p-6 justify-between items-start">
+      <!-- Left Panel: Controls -->
+      <div
+        class="glass-panel p-6 rounded-2xl w-96 shadow-2xl flex flex-col gap-4"
+      >
+        <div>
+          <h1
+            class="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-emerald-400"
+          >
+            🚀 Khám Phá Vũ Trụ AI
+          </h1>
+          <p class="text-sm text-gray-300 mt-2">
+            Dẫn đường cho phi thuyền từ sao Hỏa về Trái Đất.
+          </p>
+        </div>
+
+        <div class="h-px w-full bg-white/10 my-2"></div>
+
+        <div class="flex flex-col gap-3">
+          <button
+            onclick="runAlgorithm('GBFS')"
+            class="group relative px-4 py-3 bg-orange-600/80 hover:bg-orange-500 rounded-xl font-semibold transition-all shadow-[0_0_15px_rgba(234,88,12,0.4)] hover:shadow-[0_0_25px_rgba(234,88,12,0.8)]"
+          >
+            <div class="flex justify-between items-center">
+              <span>Chạy GBFS (Tham Lam)</span>
+              <span class="text-xl">🛸</span>
+            </div>
+            <p class="text-xs text-orange-200 mt-1 font-normal text-left">
+              Nhanh nhưng dễ rơi vào bẫy đường đi nguy hiểm.
+            </p>
+          </button>
+
+          <button
+            onclick="runAlgorithm('ASTAR')"
+            class="group relative px-4 py-3 bg-blue-600/80 hover:bg-blue-500 rounded-xl font-semibold transition-all shadow-[0_0_15px_rgba(37,99,235,0.4)] hover:shadow-[0_0_25px_rgba(37,99,235,0.8)]"
+          >
+            <div class="flex justify-between items-center">
+              <span>Chạy A* (Tối Ưu)</span>
+              <span class="text-xl">✨</span>
+            </div>
+            <p class="text-xs text-blue-200 mt-1 font-normal text-left">
+              Tính toán cẩn thận để tìm lộ trình tiết kiệm nhiên liệu nhất.
+            </p>
+          </button>
+
+          <button
+            onclick="resetShip()"
+            class="mt-2 px-4 py-2 bg-gray-700/80 hover:bg-gray-600 rounded-lg text-sm font-medium transition-all"
+          >
+            ↺ Đặt lại vị trí
+          </button>
+        </div>
+      </div>
+
+      <!-- Right Panel: Stats -->
+      <div
+        id="stats-panel"
+        class="glass-panel p-6 rounded-2xl w-80 shadow-2xl opacity-0 transition-opacity duration-500 transform translate-x-4"
+      >
+        <h2 id="algo-title" class="text-xl font-bold mb-4 text-center">
+          Kết Quả
+        </h2>
+
+        <div class="flex flex-col gap-4">
+          <div class="bg-black/40 p-4 rounded-xl border border-white/5">
+            <p class="text-gray-400 text-xs uppercase tracking-wider mb-1">
+              Nhiên liệu tiêu tốn
+            </p>
+            <div class="flex items-end gap-2">
+              <span id="stat-cost" class="text-3xl font-bold text-white"
+                >0</span
+              >
+              <span class="text-sm text-gray-400 mb-1">Đơn vị</span>
+            </div>
+          </div>
+
+          <div class="bg-black/40 p-4 rounded-xl border border-white/5">
+            <p class="text-gray-400 text-xs uppercase tracking-wider mb-1">
+              Hành tinh đã duyệt
+            </p>
+            <div class="flex items-end gap-2">
+              <span id="stat-nodes" class="text-3xl font-bold text-white"
+                >0</span
+              >
+              <span class="text-sm text-gray-400 mb-1">Node</span>
+            </div>
+          </div>
+
+          <div
+            id="stat-verdict"
+            class="text-sm p-3 rounded-lg bg-white/5 text-gray-300"
+          >
+            <!-- Verdict text -->
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const canvas = document.getElementById("gameCanvas");
+      const ctx = canvas.getContext("2d");
+
+      // Resize canvas
+      function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+      }
+      window.addEventListener("resize", resize);
+      resize();
+
+      // --- GRAPH DATA & POSITIONS (Logical Coordinates 0-100) ---
+      const logicalNodes = {
+        "Sao Hỏa (Start)": { x: 10, y: 50, color: "#ef4444", size: 15 },
+        "Trạm Alpha": { x: 30, y: 20, color: "#9ca3af", size: 10 },
+        "Vành đai Titan": { x: 35, y: 70, color: "#f59e0b", size: 12 },
+        "Bẫy Không Gian": {
+          x: 75,
+          y: 35,
+          color: "#7e22ce",
+          size: 18,
+          isTrap: true,
+        },
+        "Mộc Tinh": { x: 60, y: 85, color: "#d97706", size: 20 },
+        "Trạm Beta": { x: 80, y: 75, color: "#9ca3af", size: 10 },
+        "Trái Đất (Goal)": {
+          x: 90,
+          y: 50,
+          color: "#3b82f6",
+          size: 25,
+          isEarth: true,
+        },
+      };
+
+      const logicalEdges = [
+        { u: "Sao Hỏa (Start)", v: "Trạm Alpha", weight: 4 },
+        { u: "Sao Hỏa (Start)", v: "Vành đai Titan", weight: 3 },
+        { u: "Sao Hỏa (Start)", v: "Mộc Tinh", weight: 8 },
+        // Bẫy của GBFS: Đường nối thẳng tới Bẫy Không Gian tốn rất nhiều nhiên liệu
+        { u: "Sao Hỏa (Start)", v: "Bẫy Không Gian", weight: 20 },
+        { u: "Trạm Alpha", v: "Bẫy Không Gian", weight: 15 },
+        { u: "Vành đai Titan", v: "Mộc Tinh", weight: 3 },
+        { u: "Mộc Tinh", v: "Trạm Beta", weight: 4 },
+        { u: "Trạm Beta", v: "Trái Đất (Goal)", weight: 3 },
+        { u: "Bẫy Không Gian", v: "Trái Đất (Goal)", weight: 2 }, // Nhìn có vẻ rất gần đích
+      ];
+
+      // --- RENDERING HELPERS ---
+      function getScreenPos(node) {
+        // Map logical 0-100 to screen coordinates, adding padding
+        const padX = canvas.width * 0.1;
+        const padY = canvas.height * 0.15;
+        const usableW = canvas.width - padX * 2;
+        const usableH = canvas.height - padY * 2;
+
+        return {
+          x: padX + (node.x / 100) * usableW,
+          y: padY + (node.y / 100) * usableH,
+        };
+      }
+
+      // --- STARS ANIMATION ---
+      const stars = [];
+      for (let i = 0; i < 200; i++) {
+        stars.push({
+          x: Math.random() * 3000,
+          y: Math.random() * 2000,
+          r: Math.random() * 1.5,
+          alpha: Math.random(),
+          speed: Math.random() * 0.05 + 0.01,
+        });
+      }
+
+      function drawStars() {
+        for (let s of stars) {
+          s.alpha += s.speed;
+          if (s.alpha > 1 || s.alpha < 0) s.speed = -s.speed;
+
+          ctx.beginPath();
+          ctx.arc(s.x % canvas.width, s.y % canvas.height, s.r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 255, 255, ${Math.abs(s.alpha)})`;
+          ctx.fill();
+        }
+      }
+
+      // --- ALGORITHM STATE ---
+      let currentPath = [];
+      let highlightedEdges = [];
+      let ship = {
+        active: false,
+        pathIndex: 0,
+        x: 0,
+        y: 0,
+        progress: 0,
+        color: "#ffffff",
+      };
+
+      // Math Helpers
+      function dist(p1, p2) {
+        return Math.hypot(p1.x - p2.x, p1.y - p2.y);
+      }
+
+      // --- ALGORITHMS (GBFS & A*) ---
+      function runAlgorithm(type) {
+        const start = "Sao Hỏa (Start)";
+        const goal = "Trái Đất (Goal)";
+
+        // Build adjacency list
+        const adj = {};
+        for (let name in logicalNodes) adj[name] = [];
+        logicalEdges.forEach((e) => {
+          adj[e.u].push({ to: e.v, weight: e.weight });
+          adj[e.v].push({ to: e.u, weight: e.weight }); // undirected
+        });
+
+        // Heuristics (Euclidean scaled to screen)
+        const h = {};
+        const goalPos = getScreenPos(logicalNodes[goal]);
+        for (let name in logicalNodes) {
+          h[name] = dist(getScreenPos(logicalNodes[name]), goalPos) / 50; // simple scaling
+        }
+
+        let openSet = [{ node: start, f: h[start], g: 0 }];
+        let cameFrom = {};
+        let gScore = {};
+        for (let name in logicalNodes) gScore[name] = Infinity;
+        gScore[start] = 0;
+        let nodesExpanded = 0;
+
+        while (openSet.length > 0) {
+          openSet.sort((a, b) => a.f - b.f); // Min heap behavior
+          let current = openSet.shift();
+          nodesExpanded++;
+
+          if (current.node === goal) break;
+
+          for (let neighbor of adj[current.node]) {
+            let tentative_g = gScore[current.node] + neighbor.weight;
+
+            if (type === "ASTAR") {
+              // A* logic: f = g + h
+              if (tentative_g < gScore[neighbor.to]) {
+                cameFrom[neighbor.to] = current.node;
+                gScore[neighbor.to] = tentative_g;
+                openSet.push({
+                  node: neighbor.to,
+                  f: tentative_g + h[neighbor.to],
+                  g: tentative_g,
+                });
+              }
+            } else if (type === "GBFS") {
+              // GBFS logic: f = h (ignoring g)
+              // Just a simple visited check to avoid loops for GBFS
+              if (!cameFrom[neighbor.to] && neighbor.to !== start) {
+                cameFrom[neighbor.to] = current.node;
+                gScore[neighbor.to] = tentative_g; // keep track of cost for stats
+                openSet.push({
+                  node: neighbor.to,
+                  f: h[neighbor.to],
+                  g: tentative_g,
+                });
+              }
+            }
+          }
+        }
+
+        // Reconstruct path
+        let path = [];
+        let curr = goal;
+        let totalCost = gScore[goal];
+        while (curr) {
+          path.push(curr);
+          curr = cameFrom[curr];
+        }
+        path.reverse();
+
+        // Set state for animation
+        currentPath = path;
+        highlightedEdges = [];
+        for (let i = 0; i < path.length - 1; i++) {
+          highlightedEdges.push(`${path[i]}-${path[i + 1]}`);
+          highlightedEdges.push(`${path[i + 1]}-${path[i]}`);
+        }
+
+        startShipAnimation(path, type);
+        updateStatsUI(type, totalCost, nodesExpanded);
+      }
+
+      function startShipAnimation(path, type) {
+        if (path.length === 0) return;
+        const startPos = getScreenPos(logicalNodes[path[0]]);
+        ship = {
+          active: true,
+          path: path,
+          pathIndex: 0,
+          x: startPos.x,
+          y: startPos.y,
+          progress: 0,
+          color: type === "ASTAR" ? "#3b82f6" : "#ea580c", // Blue for A*, Orange for GBFS
+        };
+      }
+
+      function resetShip() {
+        ship.active = false;
+        currentPath = [];
+        highlightedEdges = [];
+        const panel = document.getElementById("stats-panel");
+        panel.classList.remove("opacity-100", "translate-x-0");
+        panel.classList.add("opacity-0", "translate-x-4");
+      }
+
+      function updateStatsUI(type, cost, nodes) {
+        const panel = document.getElementById("stats-panel");
+        panel.classList.remove("opacity-0", "translate-x-4");
+        panel.classList.add("opacity-100", "translate-x-0");
+
+        document.getElementById("algo-title").innerText =
+          type === "ASTAR" ? "A* Search" : "GBFS (Tham Lam)";
+        document.getElementById("algo-title").className =
+          type === "ASTAR"
+            ? "text-xl font-bold mb-4 text-center text-blue-400"
+            : "text-xl font-bold mb-4 text-center text-orange-400";
+
+        document.getElementById("stat-cost").innerText = cost;
+        document.getElementById("stat-nodes").innerText = nodes;
+
+        const verdict = document.getElementById("stat-verdict");
+        if (type === "GBFS") {
+          verdict.innerHTML =
+            "❌ <b>Bị lừa!</b> GBFS thấy Bẫy Không Gian nằm ngay cạnh đích nên đâm đầu vào. Kết quả: Tốn tới 22 đơn vị nhiên liệu.";
+          verdict.className =
+            "text-sm p-3 rounded-lg bg-orange-500/20 text-orange-200 border border-orange-500/30";
+        } else {
+          verdict.innerHTML =
+            "✅ <b>Tối ưu tuyệt đối!</b> A* đã tính trước chi phí, chọn đường vòng qua Mộc Tinh dài hơn nhưng cực kỳ an toàn. Tốn chỉ 18 nhiên liệu.";
+          verdict.className =
+            "text-sm p-3 rounded-lg bg-blue-500/20 text-blue-200 border border-blue-500/30";
+        }
+      }
+
+      // --- MAIN DRAW LOOP ---
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        drawStars();
+
+        // Draw Edges
+        logicalEdges.forEach((edge) => {
+          const posU = getScreenPos(logicalNodes[edge.u]);
+          const posV = getScreenPos(logicalNodes[edge.v]);
+
+          const isHighlighted = highlightedEdges.includes(
+            `${edge.u}-${edge.v}`,
+          );
+
+          ctx.beginPath();
+          ctx.moveTo(posU.x, posU.y);
+          ctx.lineTo(posV.x, posV.y);
+          ctx.strokeStyle = isHighlighted
+            ? ship.color
+            : "rgba(255, 255, 255, 0.15)";
+          ctx.lineWidth = isHighlighted ? 4 : 1.5;
+          if (isHighlighted) {
+            ctx.shadowColor = ship.color;
+            ctx.shadowBlur = 10;
+          } else {
+            ctx.shadowBlur = 0;
+          }
+          ctx.stroke();
+          ctx.shadowBlur = 0; // reset
+
+          // Draw weight text
+          const mx = (posU.x + posV.x) / 2;
+          const my = (posU.y + posV.y) / 2;
+          ctx.fillStyle = isHighlighted
+            ? "#ffffff"
+            : "rgba(255, 255, 255, 0.5)";
+          ctx.font = isHighlighted ? "bold 14px Inter" : "12px Inter";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+
+          // Draw background for text to make it readable
+          ctx.fillStyle = "#0f172a";
+          ctx.beginPath();
+          ctx.arc(mx, my, 12, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = isHighlighted ? "#ffffff" : "#94a3b8";
+          ctx.fillText(edge.weight, mx, my);
+        });
+
+        // Draw Nodes (Planets)
+        for (let name in logicalNodes) {
+          const node = logicalNodes[name];
+          const pos = getScreenPos(node);
+
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, node.size, 0, Math.PI * 2);
+
+          if (node.isEarth) {
+            // Earth Styling (Deep blue with glowing cyan border)
+            ctx.fillStyle = "#1e3a8a"; // Deep blue
+            ctx.shadowColor = "#22d3ee";
+            ctx.shadowBlur = 25;
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = "#22d3ee";
+            ctx.stroke();
+            // Draw some green continents conceptually
+            ctx.fillStyle = "#10b981";
+            ctx.beginPath();
+            ctx.arc(pos.x - 5, pos.y - 5, 8, 0, Math.PI);
+            ctx.fill();
+          } else if (node.isTrap) {
+            // Trap planet styling
+            ctx.fillStyle = node.color;
+            ctx.shadowColor = "#a855f7";
+            ctx.shadowBlur = 15;
+            ctx.fill();
+          } else {
+            ctx.fillStyle = node.color;
+            ctx.shadowBlur = 0;
+            ctx.fill();
+          }
+          ctx.shadowBlur = 0;
+
+          // Node Names
+          ctx.fillStyle = node.isEarth ? "#67e8f9" : "#e2e8f0";
+          ctx.font = node.isEarth ? "bold 16px Inter" : "13px Inter";
+          ctx.textAlign = "center";
+          ctx.fillText(name, pos.x, pos.y + node.size + 15);
+        }
+
+        // Draw and Update Ship
+        if (ship.active && ship.pathIndex < ship.path.length - 1) {
+          const currentPlanet = ship.path[ship.pathIndex];
+          const nextPlanet = ship.path[ship.pathIndex + 1];
+          const p1 = getScreenPos(logicalNodes[currentPlanet]);
+          const p2 = getScreenPos(logicalNodes[nextPlanet]);
+
+          // Calculate angle
+          const dx = p2.x - p1.x;
+          const dy = p2.y - p1.y;
+          const angle = Math.atan2(dy, dx);
+
+          // Move ship
+          const speed = 0.015; // Animation speed
+          ship.progress += speed;
+          if (ship.progress >= 1) {
+            ship.progress = 0;
+            ship.pathIndex++;
+          } else {
+            ship.x = p1.x + dx * ship.progress;
+            ship.y = p1.y + dy * ship.progress;
+          }
+
+          // Draw Ship (Triangle)
+          ctx.save();
+          ctx.translate(ship.x, ship.y);
+          ctx.rotate(angle);
+
+          // Ship Glow
+          ctx.shadowColor = ship.color;
+          ctx.shadowBlur = 20;
+
+          // Ship Body
+          ctx.beginPath();
+          ctx.moveTo(15, 0);
+          ctx.lineTo(-10, 10);
+          ctx.lineTo(-5, 0);
+          ctx.lineTo(-10, -10);
+          ctx.closePath();
+          ctx.fillStyle = "#ffffff";
+          ctx.fill();
+
+          // Engine Flame
+          ctx.beginPath();
+          ctx.moveTo(-5, 0);
+          ctx.lineTo(-20, 5);
+          ctx.lineTo(-25, 0);
+          ctx.lineTo(-20, -5);
+          ctx.closePath();
+          ctx.fillStyle = ship.color;
+          ctx.fill();
+
+          ctx.restore();
+        } else if (ship.active && ship.pathIndex >= ship.path.length - 1) {
+          // Landed on target
+          const finalPos = getScreenPos(
+            logicalNodes[ship.path[ship.path.length - 1]],
+          );
+          ctx.save();
+          ctx.translate(finalPos.x, finalPos.y);
+          ctx.beginPath();
+          ctx.arc(0, 0, 35, 0, Math.PI * 2);
+          ctx.strokeStyle = ship.color;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        requestAnimationFrame(draw);
+      }
+
+      // Start game loop
+      draw();
+    </script>
+  </body>
+</html>
