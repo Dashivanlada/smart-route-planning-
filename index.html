@@ -1,0 +1,1107 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hệ thống Tìm đường Thông minh</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Inter', sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+    .glass {
+      background: rgba(30, 41, 59, 0.7);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(100, 116, 139, 0.25);
+    }
+    .glass-darker {
+      background: rgba(15, 23, 42, 0.8);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(100, 116, 139, 0.2);
+    }
+    /* SVG animations */
+    @keyframes pulseExpand {
+      0%, 100% { stroke-width: 3; opacity: 1; }
+      50% { stroke-width: 6; opacity: 0.7; }
+    }
+    .node-expanded { animation: pulseExpand 1s ease-in-out infinite; }
+    @keyframes pathDraw {
+      from { stroke-dashoffset: 1000; }
+      to { stroke-dashoffset: 0; }
+    }
+    .path-animated {
+      stroke-dasharray: 1000;
+      animation: pathDraw 1.5s ease-out forwards;
+    }
+    /* Tabs */
+    .tab-btn { transition: all 0.3s ease; }
+    .tab-btn.active {
+      background: rgba(99, 102, 241, 0.3);
+      border-color: #6366f1;
+      color: #fff;
+    }
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(30, 41, 59, 0.5); }
+    ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+    /* Button hover effects */
+    .btn-gbfs:hover { box-shadow: 0 0 20px rgba(249, 115, 22, 0.4); }
+    .btn-astar:hover { box-shadow: 0 0 20px rgba(59, 130, 246, 0.4); }
+    .btn-compare:hover { box-shadow: 0 0 20px rgba(34, 197, 94, 0.4); }
+    /* Speed slider */
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none;
+      height: 6px; border-radius: 3px;
+      background: #334155; outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 18px; height: 18px; border-radius: 50%;
+      background: #6366f1; cursor: pointer;
+      border: 2px solid #818cf8;
+    }
+    /* Results comparison table */
+    .compare-table th { background: rgba(51, 65, 85, 0.6); }
+    .compare-table td, .compare-table th {
+      padding: 8px 12px; text-align: center; border: 1px solid rgba(100, 116, 139, 0.3);
+    }
+    /* Tooltip for nodes */
+    .node-circle { cursor: pointer; transition: all 0.2s ease; }
+    .node-circle:hover { filter: brightness(1.3); }
+    .step-log-entry { border-left: 3px solid #475569; padding: 6px 10px; margin-bottom: 4px; }
+    .step-log-entry.expanded { border-left-color: #eab308; }
+    .step-log-entry.frontier { border-left-color: #6366f1; }
+  </style>
+</head>
+<body>
+
+<!-- ==================== HEADER ==================== -->
+<header class="text-center py-6 px-4" style="background: linear-gradient(135deg, rgba(15,23,42,0.95), rgba(30,41,59,0.9));">
+  <h1 class="text-3xl md:text-4xl font-extrabold tracking-tight">
+    <span class="bg-gradient-to-r from-orange-400 via-blue-400 to-indigo-400 bg-clip-text text-transparent">
+      🗺️ Hệ thống Tìm đường Thông minh
+    </span>
+  </h1>
+  <p class="mt-2 text-slate-400 text-sm md:text-base max-w-2xl mx-auto">
+    So sánh thuật toán <span class="text-orange-400 font-semibold">Greedy Best-First Search (GBFS)</span> và
+    <span class="text-blue-400 font-semibold">A*</span> trên mạng lưới giao thông có trọng số
+  </p>
+</header>
+
+<!-- ==================== MAIN AREA ==================== -->
+<main class="flex flex-col lg:flex-row gap-4 p-4 max-w-[1600px] mx-auto">
+
+  <!-- LEFT PANEL: Graph Canvas -->
+  <div class="lg:w-[60%] w-full glass rounded-2xl p-4">
+    <h2 class="text-lg font-semibold mb-3 flex items-center gap-2">
+      <span class="text-indigo-400">📊</span> Bản đồ mạng lưới giao thông
+    </h2>
+    <div class="relative overflow-auto rounded-xl" style="background: rgba(15,23,42,0.6);">
+      <svg id="graphSvg" width="820" height="640" viewBox="0 0 820 640" class="w-full h-auto">
+        <!-- Grid pattern background -->
+        <defs>
+          <pattern id="dotGrid" width="20" height="20" patternUnits="userSpaceOnUse">
+            <circle cx="10" cy="10" r="1" fill="rgba(100,116,139,0.15)"/>
+          </pattern>
+          <filter id="glow">
+            <feGaussianBlur stdDeviation="3" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+          <filter id="glowStrong">
+            <feGaussianBlur stdDeviation="5" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+          <marker id="arrowOrange" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+            <path d="M0,0 L8,3 L0,6" fill="#f97316"/>
+          </marker>
+          <marker id="arrowBlue" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+            <path d="M0,0 L8,3 L0,6" fill="#3b82f6"/>
+          </marker>
+        </defs>
+        <rect width="820" height="640" fill="url(#dotGrid)" rx="12"/>
+        <!-- Edges and nodes will be drawn by JS -->
+        <g id="edgesGroup"></g>
+        <g id="pathGroup"></g>
+        <g id="nodesGroup"></g>
+      </svg>
+    </div>
+    <div class="mt-3 flex flex-wrap gap-4 text-xs text-slate-400">
+      <span class="flex items-center gap-1"><span class="inline-block w-5 h-0.5 bg-slate-500"></span> Đường thường</span>
+      <span class="flex items-center gap-1"><span class="inline-block w-5 h-0.5 border-t-2 border-dashed border-red-400 opacity-60"></span> Đường bẫy (chi phí cao)</span>
+      <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full border-2 border-green-400 inline-block"></span> Điểm xuất phát</span>
+      <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full border-2 border-red-400 inline-block"></span> Điểm đích</span>
+      <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full border-2 border-yellow-400 inline-block"></span> Đang mở rộng</span>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL: Controls & Results -->
+  <div class="lg:w-[40%] w-full flex flex-col gap-4">
+
+    <!-- Controls -->
+    <div class="glass rounded-2xl p-5">
+      <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+        <span class="text-indigo-400">⚙️</span> Bảng điều khiển
+      </h2>
+
+      <!-- Node Selectors -->
+      <div class="grid grid-cols-2 gap-4 mb-4">
+        <div>
+          <label class="block text-sm text-slate-400 mb-1">🟢 Điểm xuất phát</label>
+          <select id="startSelect" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm focus:border-green-400 focus:outline-none transition">
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm text-slate-400 mb-1">🔴 Điểm đích</label>
+          <select id="goalSelect" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm focus:border-red-400 focus:outline-none transition">
+          </select>
+        </div>
+      </div>
+
+      <!-- Buttons -->
+      <div class="grid grid-cols-2 gap-3 mb-4">
+        <button id="btnGBFS" class="btn-gbfs bg-orange-600 hover:bg-orange-500 text-white font-semibold py-2.5 px-4 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 text-sm">
+          🔍 Chạy GBFS
+        </button>
+        <button id="btnAStar" class="btn-astar bg-blue-600 hover:bg-blue-500 text-white font-semibold py-2.5 px-4 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 text-sm">
+          ⭐ Chạy A*
+        </button>
+        <button id="btnCompare" class="btn-compare bg-green-600 hover:bg-green-500 text-white font-semibold py-2.5 px-4 rounded-xl transition-all duration-300 col-span-2 flex items-center justify-center gap-2 text-sm">
+          📊 So sánh cả hai
+        </button>
+      </div>
+
+      <div class="flex gap-3 mb-4">
+        <button id="btnReset" class="bg-slate-600 hover:bg-slate-500 text-white font-medium py-2 px-4 rounded-xl transition text-sm flex items-center gap-2">
+          🔄 Đặt lại
+        </button>
+      </div>
+
+      <!-- Speed Slider -->
+      <div class="mb-2">
+        <label class="block text-sm text-slate-400 mb-2">⚡ Tốc độ hoạt hình: <span id="speedLabel" class="text-indigo-300 font-medium">500ms</span></label>
+        <input type="range" id="speedSlider" min="100" max="2000" step="100" value="500" class="w-full">
+      </div>
+    </div>
+
+    <!-- Results -->
+    <div class="glass rounded-2xl p-5 flex-1 flex flex-col min-h-0">
+      <h2 class="text-lg font-semibold mb-3 flex items-center gap-2">
+        <span class="text-indigo-400">📋</span> Kết quả
+      </h2>
+      <div id="resultsArea" class="flex-1 overflow-auto text-sm">
+        <div class="text-slate-500 italic text-center py-8">
+          Chọn điểm xuất phát và điểm đích, sau đó nhấn nút để chạy thuật toán.
+        </div>
+      </div>
+    </div>
+
+    <!-- Step Log -->
+    <div class="glass rounded-2xl p-5 max-h-[300px] flex flex-col">
+      <h2 class="text-lg font-semibold mb-3 flex items-center gap-2">
+        <span class="text-indigo-400">📝</span> Nhật ký mở rộng
+      </h2>
+      <div id="stepLog" class="flex-1 overflow-auto text-xs space-y-1">
+        <div class="text-slate-500 italic text-center py-4">Chưa có dữ liệu.</div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- ==================== THEORY SECTION ==================== -->
+<section class="max-w-[1600px] mx-auto px-4 pb-8 mt-4">
+  <div class="glass rounded-2xl p-5">
+    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+      <span class="text-indigo-400">📚</span> Lý thuyết thuật toán
+    </h2>
+    <!-- Tabs -->
+    <div class="flex gap-2 mb-4">
+      <button class="tab-btn active px-4 py-2 rounded-lg border border-slate-600 text-sm font-medium transition" data-tab="gbfs-theory">🔍 GBFS</button>
+      <button class="tab-btn px-4 py-2 rounded-lg border border-slate-600 text-sm font-medium transition" data-tab="astar-theory">⭐ A*</button>
+      <button class="tab-btn px-4 py-2 rounded-lg border border-slate-600 text-sm font-medium transition" data-tab="compare-theory">📊 So sánh</button>
+    </div>
+
+    <!-- GBFS Tab -->
+    <div id="gbfs-theory" class="tab-content">
+      <div class="grid md:grid-cols-2 gap-6">
+        <div>
+          <h3 class="text-orange-400 font-bold text-lg mb-3">Greedy Best-First Search (GBFS)</h3>
+          <p class="text-slate-300 mb-3 leading-relaxed">
+            GBFS là thuật toán tìm kiếm <strong class="text-orange-300">tham lam</strong> — luôn mở rộng nút có vẻ gần đích nhất
+            theo hàm heuristic mà <em>không</em> xét chi phí thực tế đã đi.
+          </p>
+          <div class="glass-darker rounded-xl p-4 mb-3">
+            <p class="text-sm text-slate-400 mb-1">Hàm đánh giá:</p>
+            <p class="text-xl font-mono text-orange-400 text-center py-2">f(n) = h(n)</p>
+            <p class="text-xs text-slate-500 text-center">Chỉ dùng heuristic (ước lượng khoảng cách đến đích)</p>
+          </div>
+          <div class="glass-darker rounded-xl p-4 mb-3">
+            <p class="text-sm text-slate-400 mb-1">Heuristic Euclidean:</p>
+            <p class="text-base font-mono text-indigo-300 text-center py-2">h(n) = √((x<sub>n</sub> − x<sub>goal</sub>)² + (y<sub>n</sub> − y<sub>goal</sub>)²)</p>
+          </div>
+        </div>
+        <div>
+          <div class="glass-darker rounded-xl p-4 mb-3">
+            <h4 class="text-green-400 font-semibold mb-2">✅ Ưu điểm</h4>
+            <ul class="space-y-1 text-sm text-slate-300">
+              <li>• <strong>Nhanh:</strong> Thường tìm đường nhanh hơn A* vì chỉ tập trung hướng về đích.</li>
+              <li>• <strong>Ít bộ nhớ hơn:</strong> Mở rộng ít nút hơn trong nhiều trường hợp.</li>
+              <li>• <strong>Đơn giản:</strong> Dễ cài đặt, không cần theo dõi g(n).</li>
+            </ul>
+          </div>
+          <div class="glass-darker rounded-xl p-4">
+            <h4 class="text-red-400 font-semibold mb-2">❌ Nhược điểm</h4>
+            <ul class="space-y-1 text-sm text-slate-300">
+              <li>• <strong>Không tối ưu:</strong> Có thể trả về đường đi có chi phí cao hơn đường tối ưu.</li>
+              <li>• <strong>Dễ mắc bẫy:</strong> Bị lừa bởi các cạnh "bẫy" trông gần nhưng chi phí lớn.</li>
+              <li>• <strong>Không đầy đủ:</strong> Có thể không tìm thấy đường đi trong đồ thị vô hạn.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- A* Tab -->
+    <div id="astar-theory" class="tab-content" style="display:none;">
+      <div class="grid md:grid-cols-2 gap-6">
+        <div>
+          <h3 class="text-blue-400 font-bold text-lg mb-3">Thuật toán A*</h3>
+          <p class="text-slate-300 mb-3 leading-relaxed">
+            A* kết hợp <strong class="text-blue-300">chi phí thực tế</strong> g(n) và <strong class="text-blue-300">ước lượng heuristic</strong> h(n)
+            để tìm đường đi <em>tối ưu</em> (chi phí thấp nhất) khi heuristic là admissible.
+          </p>
+          <div class="glass-darker rounded-xl p-4 mb-3">
+            <p class="text-sm text-slate-400 mb-1">Hàm đánh giá:</p>
+            <p class="text-xl font-mono text-blue-400 text-center py-2">f(n) = g(n) + h(n)</p>
+            <p class="text-xs text-slate-500 text-center">g(n) = chi phí thực từ gốc → n &nbsp;|&nbsp; h(n) = ước lượng n → đích</p>
+          </div>
+          <div class="glass-darker rounded-xl p-4 mb-3">
+            <h4 class="text-indigo-300 font-semibold mb-2">Tính chất Admissible</h4>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              Heuristic h(n) là <strong>admissible</strong> nếu nó <em>không bao giờ đánh giá quá cao</em> chi phí thực tế
+              đến đích: <span class="font-mono text-blue-300">0 ≤ h(n) ≤ h*(n)</span> với h*(n) là chi phí thực.
+            </p>
+          </div>
+          <div class="glass-darker rounded-xl p-4">
+            <h4 class="text-indigo-300 font-semibold mb-2">Tính chất Consistent (Monotone)</h4>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              Heuristic là <strong>consistent</strong> nếu với mọi nút n và nút kề n':
+              <span class="font-mono text-blue-300">h(n) ≤ c(n, n') + h(n')</span>.
+              Khoảng cách Euclidean thỏa mãn cả hai tính chất này (bất đẳng thức tam giác).
+            </p>
+          </div>
+        </div>
+        <div>
+          <div class="glass-darker rounded-xl p-4 mb-3">
+            <h4 class="text-green-400 font-semibold mb-2">✅ Ưu điểm</h4>
+            <ul class="space-y-1 text-sm text-slate-300">
+              <li>• <strong>Tối ưu:</strong> Luôn tìm đường đi có chi phí thấp nhất (khi h admissible).</li>
+              <li>• <strong>Đầy đủ:</strong> Luôn tìm thấy đường đi nếu tồn tại.</li>
+              <li>• <strong>Hiệu quả tối ưu:</strong> Không thuật toán nào khác (cùng heuristic) mở rộng ít nút hơn.</li>
+            </ul>
+          </div>
+          <div class="glass-darker rounded-xl p-4 mb-3">
+            <h4 class="text-red-400 font-semibold mb-2">❌ Nhược điểm</h4>
+            <ul class="space-y-1 text-sm text-slate-300">
+              <li>• <strong>Tốn bộ nhớ:</strong> Cần lưu trữ tất cả nút đã tạo ra trong bộ nhớ.</li>
+              <li>• <strong>Chậm hơn GBFS:</strong> Mở rộng nhiều nút hơn do xét cả chi phí thực.</li>
+              <li>• <strong>Phụ thuộc heuristic:</strong> Heuristic kém → hiệu suất giảm (thoái hóa thành Dijkstra).</li>
+            </ul>
+          </div>
+          <div class="glass-darker rounded-xl p-4">
+            <h4 class="text-blue-400 font-semibold mb-2">🎯 Tại sao A* đảm bảo tối ưu?</h4>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              Vì f(n) = g(n) + h(n) không bao giờ đánh giá thấp chi phí đường đi qua n. Khi A* lấy nút đích
+              ra khỏi hàng đợi ưu tiên, mọi đường đi khác đều có f ≥ f(đích), nên đường đi hiện tại chắc chắn tối ưu.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Comparison Tab -->
+    <div id="compare-theory" class="tab-content" style="display:none;">
+      <h3 class="text-indigo-400 font-bold text-lg mb-4">So sánh GBFS và A*</h3>
+      <div class="overflow-auto">
+        <table class="compare-table w-full text-sm rounded-xl overflow-hidden">
+          <thead>
+            <tr>
+              <th class="text-left text-slate-300">Tiêu chí</th>
+              <th class="text-orange-400">🔍 GBFS</th>
+              <th class="text-blue-400">⭐ A*</th>
+            </tr>
+          </thead>
+          <tbody class="text-slate-300">
+            <tr>
+              <td class="text-left font-medium">Hàm đánh giá</td>
+              <td><code class="text-orange-300">f(n) = h(n)</code></td>
+              <td><code class="text-blue-300">f(n) = g(n) + h(n)</code></td>
+            </tr>
+            <tr>
+              <td class="text-left font-medium">Tính tối ưu</td>
+              <td class="text-red-400">❌ Không đảm bảo</td>
+              <td class="text-green-400">✅ Đảm bảo (h admissible)</td>
+            </tr>
+            <tr>
+              <td class="text-left font-medium">Tính đầy đủ</td>
+              <td class="text-yellow-400">⚠️ Không (đồ thị vô hạn)</td>
+              <td class="text-green-400">✅ Có</td>
+            </tr>
+            <tr>
+              <td class="text-left font-medium">Tốc độ</td>
+              <td class="text-green-400">🚀 Thường nhanh hơn</td>
+              <td class="text-yellow-400">🐢 Có thể chậm hơn</td>
+            </tr>
+            <tr>
+              <td class="text-left font-medium">Bộ nhớ</td>
+              <td class="text-green-400">Thường ít hơn</td>
+              <td class="text-yellow-400">Nhiều hơn</td>
+            </tr>
+            <tr>
+              <td class="text-left font-medium">Xét chi phí thực g(n)</td>
+              <td class="text-red-400">❌ Không</td>
+              <td class="text-green-400">✅ Có</td>
+            </tr>
+            <tr>
+              <td class="text-left font-medium">Dễ mắc bẫy</td>
+              <td class="text-red-400">⚠️ Dễ bị lừa</td>
+              <td class="text-green-400">✅ Tránh được</td>
+            </tr>
+            <tr>
+              <td class="text-left font-medium">Ứng dụng</td>
+              <td>Tìm đường nhanh, game AI</td>
+              <td>GPS, robot, bản đồ</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Footer -->
+<footer class="text-center py-4 text-xs text-slate-600">
+  Smart Route Planning System — GBFS & A* Demonstration
+</footer>
+
+<!-- ==================== LOAD GRAPH DATA ==================== -->
+<script src="graph.js"></script>
+
+<!-- ==================== MAIN SCRIPT ==================== -->
+<script>
+(function() {
+  'use strict';
+
+  // ============ TRAP EDGES ============
+  const TRAP_EDGES = new Set(['D-E', 'E-D', 'E-H', 'H-E', 'G-J', 'J-G']);
+  function isTrapEdge(a, b) {
+    return TRAP_EDGES.has(a + '-' + b);
+  }
+
+  // ============ STATE ============
+  let startNode = 'A';
+  let goalNode = 'J';
+  let animating = false;
+  let animationSpeed = 500;
+  let clickMode = 0; // 0 = set start, 1 = set goal (toggles on click)
+
+  // ============ DOM REFS ============
+  const svg = document.getElementById('graphSvg');
+  const edgesGroup = document.getElementById('edgesGroup');
+  const pathGroup = document.getElementById('pathGroup');
+  const nodesGroup = document.getElementById('nodesGroup');
+  const startSelect = document.getElementById('startSelect');
+  const goalSelect = document.getElementById('goalSelect');
+  const speedSlider = document.getElementById('speedSlider');
+  const speedLabel = document.getElementById('speedLabel');
+  const resultsArea = document.getElementById('resultsArea');
+  const stepLog = document.getElementById('stepLog');
+
+  // ============ POPULATE SELECTS ============
+  graphData.nodes.forEach(n => {
+    const opt1 = new Option(`${n.id} — ${n.name}`, n.id);
+    const opt2 = new Option(`${n.id} — ${n.name}`, n.id);
+    startSelect.appendChild(opt1);
+    goalSelect.appendChild(opt2);
+  });
+  startSelect.value = 'A';
+  goalSelect.value = 'J';
+
+  startSelect.addEventListener('change', () => { startNode = startSelect.value; drawGraph(); });
+  goalSelect.addEventListener('change', () => { goalNode = goalSelect.value; drawGraph(); });
+
+  // ============ SPEED SLIDER ============
+  speedSlider.addEventListener('input', () => {
+    animationSpeed = parseInt(speedSlider.value);
+    speedLabel.textContent = animationSpeed + 'ms';
+  });
+
+  // ============ DRAW GRAPH ============
+  function drawGraph(expandedNodes, frontierNodes, pathEdges, pathColor) {
+    expandedNodes = expandedNodes || new Set();
+    frontierNodes = frontierNodes || new Set();
+    pathEdges = pathEdges || [];
+    pathColor = pathColor || '#f97316';
+
+    edgesGroup.innerHTML = '';
+    pathGroup.innerHTML = '';
+    nodesGroup.innerHTML = '';
+
+    // Draw edges
+    graphData.edges.forEach(edge => {
+      const p1 = getDisplayCoords(edge.from);
+      const p2 = getDisplayCoords(edge.to);
+      const trap = isTrapEdge(edge.from, edge.to);
+
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', p1.x);
+      line.setAttribute('y1', p1.y);
+      line.setAttribute('x2', p2.x);
+      line.setAttribute('y2', p2.y);
+      line.setAttribute('stroke', trap ? 'rgba(239,68,68,0.45)' : 'rgba(148,163,184,0.35)');
+      line.setAttribute('stroke-width', trap ? '2' : '1.5');
+      if (trap) {
+        line.setAttribute('stroke-dasharray', '8,4');
+      }
+      edgesGroup.appendChild(line);
+
+      // Weight label
+      const mx = (p1.x + p2.x) / 2;
+      const my = (p1.y + p2.y) / 2;
+      // Offset label slightly perpendicular to edge direction
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const len = Math.sqrt(dx * dx + dy * dy);
+      const ox = -dy / len * 12;
+      const oy = dx / len * 12;
+
+      const weightText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      weightText.setAttribute('x', mx + ox);
+      weightText.setAttribute('y', my + oy);
+      weightText.setAttribute('text-anchor', 'middle');
+      weightText.setAttribute('dominant-baseline', 'middle');
+      weightText.setAttribute('fill', trap ? '#f87171' : '#94a3b8');
+      weightText.setAttribute('font-size', '11');
+      weightText.setAttribute('font-family', 'Inter, sans-serif');
+      weightText.setAttribute('font-weight', '600');
+      weightText.textContent = edge.weight;
+
+      // Background rect for readability
+      const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      bg.setAttribute('x', mx + ox - 8);
+      bg.setAttribute('y', my + oy - 7);
+      bg.setAttribute('width', '16');
+      bg.setAttribute('height', '14');
+      bg.setAttribute('rx', '3');
+      bg.setAttribute('fill', 'rgba(15,23,42,0.85)');
+      edgesGroup.appendChild(bg);
+      edgesGroup.appendChild(weightText);
+    });
+
+    // Draw path edges (highlighted)
+    pathEdges.forEach(pe => {
+      const p1 = getDisplayCoords(pe.from);
+      const p2 = getDisplayCoords(pe.to);
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', p1.x);
+      line.setAttribute('y1', p1.y);
+      line.setAttribute('x2', p2.x);
+      line.setAttribute('y2', p2.y);
+      line.setAttribute('stroke', pathColor);
+      line.setAttribute('stroke-width', '4');
+      line.setAttribute('stroke-linecap', 'round');
+      line.setAttribute('filter', 'url(#glowStrong)');
+      line.classList.add('path-animated');
+      pathGroup.appendChild(line);
+
+      // Cost label on path
+      const mx = (p1.x + p2.x) / 2;
+      const my = (p1.y + p2.y) / 2;
+      const costBg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      costBg.setAttribute('x', mx - 10);
+      costBg.setAttribute('y', my - 18);
+      costBg.setAttribute('width', '20');
+      costBg.setAttribute('height', '16');
+      costBg.setAttribute('rx', '4');
+      costBg.setAttribute('fill', pathColor);
+      costBg.setAttribute('opacity', '0.9');
+      pathGroup.appendChild(costBg);
+
+      const costText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      costText.setAttribute('x', mx);
+      costText.setAttribute('y', my - 8);
+      costText.setAttribute('text-anchor', 'middle');
+      costText.setAttribute('dominant-baseline', 'middle');
+      costText.setAttribute('fill', '#fff');
+      costText.setAttribute('font-size', '10');
+      costText.setAttribute('font-family', 'Inter, sans-serif');
+      costText.setAttribute('font-weight', '700');
+      costText.textContent = pe.weight;
+      pathGroup.appendChild(costText);
+    });
+
+    // Draw nodes
+    graphData.nodes.forEach(n => {
+      const pos = getDisplayCoords(n.id);
+      const isStart = n.id === startNode;
+      const isGoal = n.id === goalNode;
+      const isExpanded = expandedNodes.has(n.id);
+      const isFrontier = frontierNodes.has(n.id);
+
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('class', 'node-circle');
+      g.style.cursor = 'pointer';
+
+      // Outer ring for start/goal
+      if (isStart || isGoal) {
+        const outerCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        outerCircle.setAttribute('cx', pos.x);
+        outerCircle.setAttribute('cy', pos.y);
+        outerCircle.setAttribute('r', '26');
+        outerCircle.setAttribute('fill', 'none');
+        outerCircle.setAttribute('stroke', isStart ? '#22c55e' : '#ef4444');
+        outerCircle.setAttribute('stroke-width', '3');
+        outerCircle.setAttribute('opacity', '0.7');
+        outerCircle.setAttribute('filter', 'url(#glow)');
+        g.appendChild(outerCircle);
+      }
+
+      // Expanded ring
+      if (isExpanded) {
+        const expCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        expCircle.setAttribute('cx', pos.x);
+        expCircle.setAttribute('cy', pos.y);
+        expCircle.setAttribute('r', '26');
+        expCircle.setAttribute('fill', 'none');
+        expCircle.setAttribute('stroke', '#eab308');
+        expCircle.setAttribute('stroke-width', '3');
+        expCircle.classList.add('node-expanded');
+        g.appendChild(expCircle);
+      }
+
+      // Frontier ring
+      if (isFrontier && !isExpanded) {
+        const frtCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        frtCircle.setAttribute('cx', pos.x);
+        frtCircle.setAttribute('cy', pos.y);
+        frtCircle.setAttribute('r', '25');
+        frtCircle.setAttribute('fill', 'none');
+        frtCircle.setAttribute('stroke', '#818cf8');
+        frtCircle.setAttribute('stroke-width', '2');
+        frtCircle.setAttribute('opacity', '0.6');
+        g.appendChild(frtCircle);
+      }
+
+      // Main circle
+      const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      circle.setAttribute('cx', pos.x);
+      circle.setAttribute('cy', pos.y);
+      circle.setAttribute('r', '20');
+      circle.setAttribute('fill', isExpanded ? 'rgba(234,179,8,0.2)' : '#334155');
+      circle.setAttribute('stroke', isStart ? '#22c55e' : isGoal ? '#ef4444' : '#94a3b8');
+      circle.setAttribute('stroke-width', '2');
+      g.appendChild(circle);
+
+      // Node ID letter
+      const idText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      idText.setAttribute('x', pos.x);
+      idText.setAttribute('y', pos.y + 1);
+      idText.setAttribute('text-anchor', 'middle');
+      idText.setAttribute('dominant-baseline', 'middle');
+      idText.setAttribute('fill', '#fff');
+      idText.setAttribute('font-size', '15');
+      idText.setAttribute('font-weight', '700');
+      idText.setAttribute('font-family', 'Inter, sans-serif');
+      idText.textContent = n.id;
+      g.appendChild(idText);
+
+      // Node name below
+      const nameText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      nameText.setAttribute('x', pos.x);
+      nameText.setAttribute('y', pos.y + 36);
+      nameText.setAttribute('text-anchor', 'middle');
+      nameText.setAttribute('dominant-baseline', 'middle');
+      nameText.setAttribute('fill', '#94a3b8');
+      nameText.setAttribute('font-size', '10');
+      nameText.setAttribute('font-family', 'Inter, sans-serif');
+      nameText.textContent = n.name;
+      g.appendChild(nameText);
+
+      // Click handler
+      g.addEventListener('click', () => {
+        if (animating) return;
+        if (clickMode === 0) {
+          startNode = n.id;
+          startSelect.value = n.id;
+          clickMode = 1;
+        } else {
+          goalNode = n.id;
+          goalSelect.value = n.id;
+          clickMode = 0;
+        }
+        drawGraph();
+      });
+
+      nodesGroup.appendChild(g);
+    });
+  }
+
+  // ============ ALGORITHMS ============
+
+  // GBFS
+  function gbfs(startId, goalId) {
+    const openList = []; // { node, h }
+    const closedSet = new Set();
+    const cameFrom = {};
+    const gScore = {};
+    const steps = [];
+
+    gScore[startId] = 0;
+    const hStart = heuristic(startId, goalId);
+    openList.push({ node: startId, h: hStart });
+
+    while (openList.length > 0) {
+      // Sort by h ascending, pick lowest
+      openList.sort((a, b) => a.h - b.h);
+      const current = openList.shift();
+
+      if (closedSet.has(current.node)) continue;
+      closedSet.add(current.node);
+
+      const g = gScore[current.node] || 0;
+      const h = heuristic(current.node, goalId);
+      const step = {
+        node: current.node,
+        g: g,
+        h: h,
+        f: h, // GBFS: f = h
+        updatedNeighbors: []
+      };
+
+      if (current.node === goalId) {
+        steps.push(step);
+        // Reconstruct path
+        const path = [];
+        let cn = goalId;
+        while (cn !== undefined) {
+          path.unshift(cn);
+          cn = cameFrom[cn];
+        }
+        let cost = 0;
+        for (let i = 0; i < path.length - 1; i++) {
+          const neighbors = graphData.adjacencyList[path[i]];
+          const edge = neighbors.find(e => e.node === path[i + 1]);
+          cost += edge.weight;
+        }
+        return { path, cost, expanded: closedSet.size, steps };
+      }
+
+      // Expand neighbors
+      const neighbors = graphData.adjacencyList[current.node];
+      neighbors.forEach(nb => {
+        if (!closedSet.has(nb.node)) {
+          const nbG = g + nb.weight;
+          if (gScore[nb.node] === undefined || nbG < gScore[nb.node]) {
+            gScore[nb.node] = nbG;
+            cameFrom[nb.node] = current.node;
+          }
+          const nbH = heuristic(nb.node, goalId);
+          openList.push({ node: nb.node, h: nbH });
+          step.updatedNeighbors.push({ node: nb.node, g: gScore[nb.node], h: nbH, f: nbH });
+        }
+      });
+
+      steps.push(step);
+    }
+
+    return { path: [], cost: Infinity, expanded: closedSet.size, steps };
+  }
+
+  // A*
+  function astar(startId, goalId) {
+    const openList = []; // { node, f }
+    const closedSet = new Set();
+    const cameFrom = {};
+    const gScore = {};
+    const steps = [];
+
+    gScore[startId] = 0;
+    const hStart = heuristic(startId, goalId);
+    openList.push({ node: startId, f: hStart });
+
+    while (openList.length > 0) {
+      // Sort by f ascending
+      openList.sort((a, b) => a.f - b.f);
+      const current = openList.shift();
+
+      if (closedSet.has(current.node)) continue;
+      closedSet.add(current.node);
+
+      const g = gScore[current.node];
+      const h = heuristic(current.node, goalId);
+      const step = {
+        node: current.node,
+        g: g,
+        h: h,
+        f: g + h,
+        updatedNeighbors: []
+      };
+
+      if (current.node === goalId) {
+        steps.push(step);
+        // Reconstruct path
+        const path = [];
+        let cn = goalId;
+        while (cn !== undefined) {
+          path.unshift(cn);
+          cn = cameFrom[cn];
+        }
+        return { path, cost: g, expanded: closedSet.size, steps };
+      }
+
+      // Expand neighbors
+      const neighbors = graphData.adjacencyList[current.node];
+      neighbors.forEach(nb => {
+        if (!closedSet.has(nb.node)) {
+          const tentativeG = g + nb.weight;
+          if (gScore[nb.node] === undefined || tentativeG < gScore[nb.node]) {
+            gScore[nb.node] = tentativeG;
+            cameFrom[nb.node] = current.node;
+            const nbH = heuristic(nb.node, goalId);
+            openList.push({ node: nb.node, f: tentativeG + nbH });
+            step.updatedNeighbors.push({ node: nb.node, g: tentativeG, h: nbH, f: tentativeG + nbH });
+          }
+        }
+      });
+
+      steps.push(step);
+    }
+
+    return { path: [], cost: Infinity, expanded: closedSet.size, steps };
+  }
+
+  // ============ PATH EDGES HELPER ============
+  function getPathEdges(path) {
+    const edges = [];
+    for (let i = 0; i < path.length - 1; i++) {
+      const from = path[i];
+      const to = path[i + 1];
+      const neighbor = graphData.adjacencyList[from].find(e => e.node === to);
+      edges.push({ from, to, weight: neighbor.weight });
+    }
+    return edges;
+  }
+
+  // ============ DISPLAY RESULTS ============
+  function displaySingleResult(result, algoName, color) {
+    if (result.path.length === 0) {
+      resultsArea.innerHTML = `<div class="text-red-400 text-center py-4">Không tìm thấy đường đi!</div>`;
+      return;
+    }
+    const pathStr = result.path.join(' → ');
+    const isOptimal = algoName === 'A*' ? '✅ Có' : '⚠️ Không đảm bảo';
+    resultsArea.innerHTML = `
+      <div class="glass-darker rounded-xl p-4">
+        <h3 class="font-bold mb-3" style="color: ${color}">
+          ${algoName === 'GBFS' ? '🔍' : '⭐'} Kết quả ${algoName}
+        </h3>
+        <div class="space-y-2">
+          <div class="flex justify-between items-center">
+            <span class="text-slate-400">Đường đi:</span>
+            <span class="font-mono font-bold" style="color: ${color}">${pathStr}</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">Tổng chi phí:</span>
+            <span class="font-bold text-lg" style="color: ${color}">${result.cost}</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">Số nút mở rộng:</span>
+            <span class="font-semibold">${result.expanded}</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">Tối ưu?</span>
+            <span>${isOptimal}</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function displayCompareResult(gbfsResult, astarResult) {
+    const gbfsPath = gbfsResult.path.length > 0 ? gbfsResult.path.join(' → ') : 'Không tìm thấy';
+    const astarPath = astarResult.path.length > 0 ? astarResult.path.join(' → ') : 'Không tìm thấy';
+    const astarOptimal = astarResult.path.length > 0 ? '✅ Có' : '—';
+    const gbfsOptimal = gbfsResult.path.length > 0
+      ? (gbfsResult.cost === astarResult.cost ? '✅ Có (trùng A*)' : '❌ Không')
+      : '—';
+
+    resultsArea.innerHTML = `
+      <div class="overflow-auto">
+        <table class="compare-table w-full text-xs rounded-xl overflow-hidden">
+          <thead>
+            <tr>
+              <th class="text-slate-300">Thuật toán</th>
+              <th class="text-slate-300">Đường đi</th>
+              <th class="text-slate-300">Chi phí</th>
+              <th class="text-slate-300">Số nút mở rộng</th>
+              <th class="text-slate-300">Tối ưu?</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="text-orange-400 font-bold">🔍 GBFS</td>
+              <td class="font-mono text-orange-300 text-xs">${gbfsPath}</td>
+              <td class="font-bold text-orange-400">${gbfsResult.cost === Infinity ? '—' : gbfsResult.cost}</td>
+              <td>${gbfsResult.expanded}</td>
+              <td>${gbfsOptimal}</td>
+            </tr>
+            <tr>
+              <td class="text-blue-400 font-bold">⭐ A*</td>
+              <td class="font-mono text-blue-300 text-xs">${astarPath}</td>
+              <td class="font-bold text-blue-400">${astarResult.cost === Infinity ? '—' : astarResult.cost}</td>
+              <td>${astarResult.expanded}</td>
+              <td>${astarOptimal}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      ${gbfsResult.cost !== astarResult.cost && gbfsResult.path.length > 0 ? `
+        <div class="mt-3 glass-darker rounded-lg p-3 text-xs">
+          <span class="text-yellow-400 font-semibold">⚠️ Khác biệt:</span>
+          <span class="text-slate-300"> GBFS tìm đường chi phí <strong class="text-orange-400">${gbfsResult.cost}</strong>,
+          trong khi A* tìm đường tối ưu chi phí <strong class="text-blue-400">${astarResult.cost}</strong>
+          (tiết kiệm <strong class="text-green-400">${gbfsResult.cost - astarResult.cost}</strong>).</span>
+        </div>
+      ` : gbfsResult.path.length > 0 ? `
+        <div class="mt-3 glass-darker rounded-lg p-3 text-xs">
+          <span class="text-green-400 font-semibold">✅ Cả hai thuật toán tìm được cùng đường đi tối ưu!</span>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  // ============ DISPLAY STEP LOG ============
+  function displayStepLog(steps, algoName, color) {
+    stepLog.innerHTML = `<div class="text-xs font-bold mb-2" style="color: ${color}">${algoName === 'GBFS' ? '🔍' : '⭐'} ${algoName} — Chi tiết từng bước:</div>`;
+    steps.forEach((step, i) => {
+      const nbStr = step.updatedNeighbors.length > 0
+        ? step.updatedNeighbors.map(nb => `${nb.node}(g=${nb.g.toFixed(1)}, h=${nb.h.toFixed(1)}, f=${nb.f.toFixed(1)})`).join(', ')
+        : 'Không có';
+      const div = document.createElement('div');
+      div.className = 'step-log-entry expanded';
+      div.innerHTML = `
+        <div class="flex gap-2">
+          <span class="text-yellow-400 font-mono font-bold">#${i + 1}</span>
+          <span>Mở rộng <strong style="color: ${color}">${step.node}</strong></span>
+          <span class="text-slate-500">|</span>
+          <span class="text-slate-400">g=${step.g.toFixed(1)}</span>
+          <span class="text-slate-400">h=${step.h.toFixed(1)}</span>
+          <span class="text-slate-400">f=${step.f.toFixed(1)}</span>
+        </div>
+        <div class="text-slate-500 mt-0.5">↳ Láng giềng: ${nbStr}</div>
+      `;
+      stepLog.appendChild(div);
+    });
+  }
+
+  function displayCompareStepLog(gbfsSteps, astarSteps) {
+    stepLog.innerHTML = '';
+    // GBFS section
+    const gbfsHeader = document.createElement('div');
+    gbfsHeader.className = 'text-xs font-bold mb-2 text-orange-400';
+    gbfsHeader.textContent = '🔍 GBFS — Chi tiết từng bước:';
+    stepLog.appendChild(gbfsHeader);
+
+    gbfsSteps.forEach((step, i) => {
+      const nbStr = step.updatedNeighbors.length > 0
+        ? step.updatedNeighbors.map(nb => `${nb.node}(g=${nb.g.toFixed(1)}, h=${nb.h.toFixed(1)}, f=${nb.f.toFixed(1)})`).join(', ')
+        : 'Không có';
+      const div = document.createElement('div');
+      div.className = 'step-log-entry expanded';
+      div.innerHTML = `
+        <div class="flex flex-wrap gap-2 items-center">
+          <span class="text-yellow-400 font-mono font-bold">#${i + 1}</span>
+          <span>Mở rộng <strong class="text-orange-400">${step.node}</strong></span>
+          <span class="text-slate-500">|</span>
+          <span class="text-slate-400">g=${step.g.toFixed(1)} h=${step.h.toFixed(1)} f=${step.f.toFixed(1)}</span>
+        </div>
+        <div class="text-slate-500 mt-0.5">↳ Láng giềng: ${nbStr}</div>
+      `;
+      stepLog.appendChild(div);
+    });
+
+    // Divider
+    const divider = document.createElement('div');
+    divider.className = 'border-t border-slate-600 my-3';
+    stepLog.appendChild(divider);
+
+    // A* section
+    const astarHeader = document.createElement('div');
+    astarHeader.className = 'text-xs font-bold mb-2 text-blue-400';
+    astarHeader.textContent = '⭐ A* — Chi tiết từng bước:';
+    stepLog.appendChild(astarHeader);
+
+    astarSteps.forEach((step, i) => {
+      const nbStr = step.updatedNeighbors.length > 0
+        ? step.updatedNeighbors.map(nb => `${nb.node}(g=${nb.g.toFixed(1)}, h=${nb.h.toFixed(1)}, f=${nb.f.toFixed(1)})`).join(', ')
+        : 'Không có';
+      const div = document.createElement('div');
+      div.className = 'step-log-entry expanded';
+      div.innerHTML = `
+        <div class="flex flex-wrap gap-2 items-center">
+          <span class="text-yellow-400 font-mono font-bold">#${i + 1}</span>
+          <span>Mở rộng <strong class="text-blue-400">${step.node}</strong></span>
+          <span class="text-slate-500">|</span>
+          <span class="text-slate-400">g=${step.g.toFixed(1)} h=${step.h.toFixed(1)} f=${step.f.toFixed(1)}</span>
+        </div>
+        <div class="text-slate-500 mt-0.5">↳ Láng giềng: ${nbStr}</div>
+      `;
+      stepLog.appendChild(div);
+    });
+  }
+
+  // ============ ANIMATION ============
+  async function animateAlgorithm(result, algoName, color) {
+    animating = true;
+    const expandedNodes = new Set();
+    const frontierNodes = new Set();
+
+    for (let i = 0; i < result.steps.length; i++) {
+      const step = result.steps[i];
+      expandedNodes.add(step.node);
+      // Add neighbors to frontier
+      step.updatedNeighbors.forEach(nb => {
+        if (!expandedNodes.has(nb.node)) {
+          frontierNodes.add(nb.node);
+        }
+      });
+      // Remove current from frontier since it's now expanded
+      frontierNodes.delete(step.node);
+
+      drawGraph(expandedNodes, frontierNodes, [], color);
+      await sleep(animationSpeed);
+    }
+
+    // Draw final path
+    if (result.path.length > 0) {
+      const pathEdges = getPathEdges(result.path);
+      drawGraph(expandedNodes, frontierNodes, pathEdges, color);
+    }
+
+    animating = false;
+  }
+
+  async function animateCompare(gbfsResult, astarResult) {
+    animating = true;
+    const expandedNodes = new Set();
+    const frontierNodes = new Set();
+
+    // Animate GBFS first
+    for (let i = 0; i < gbfsResult.steps.length; i++) {
+      const step = gbfsResult.steps[i];
+      expandedNodes.add(step.node);
+      step.updatedNeighbors.forEach(nb => {
+        if (!expandedNodes.has(nb.node)) frontierNodes.add(nb.node);
+      });
+      frontierNodes.delete(step.node);
+      drawGraph(expandedNodes, frontierNodes, [], '#f97316');
+      await sleep(animationSpeed);
+    }
+    // Show GBFS path
+    if (gbfsResult.path.length > 0) {
+      drawGraph(expandedNodes, frontierNodes, getPathEdges(gbfsResult.path), '#f97316');
+    }
+    await sleep(animationSpeed * 2);
+
+    // Clear and animate A*
+    expandedNodes.clear();
+    frontierNodes.clear();
+
+    for (let i = 0; i < astarResult.steps.length; i++) {
+      const step = astarResult.steps[i];
+      expandedNodes.add(step.node);
+      step.updatedNeighbors.forEach(nb => {
+        if (!expandedNodes.has(nb.node)) frontierNodes.add(nb.node);
+      });
+      frontierNodes.delete(step.node);
+      drawGraph(expandedNodes, frontierNodes, [], '#3b82f6');
+      await sleep(animationSpeed);
+    }
+    // Show A* path
+    if (astarResult.path.length > 0) {
+      drawGraph(expandedNodes, frontierNodes, getPathEdges(astarResult.path), '#3b82f6');
+    }
+
+    animating = false;
+  }
+
+  function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  // ============ BUTTON HANDLERS ============
+  document.getElementById('btnGBFS').addEventListener('click', async () => {
+    if (animating) return;
+    resetVisuals();
+    const result = gbfs(startNode, goalNode);
+    displaySingleResult(result, 'GBFS', '#f97316');
+    displayStepLog(result.steps, 'GBFS', '#f97316');
+    await animateAlgorithm(result, 'GBFS', '#f97316');
+  });
+
+  document.getElementById('btnAStar').addEventListener('click', async () => {
+    if (animating) return;
+    resetVisuals();
+    const result = astar(startNode, goalNode);
+    displaySingleResult(result, 'A*', '#3b82f6');
+    displayStepLog(result.steps, 'A*', '#3b82f6');
+    await animateAlgorithm(result, 'A*', '#3b82f6');
+  });
+
+  document.getElementById('btnCompare').addEventListener('click', async () => {
+    if (animating) return;
+    resetVisuals();
+    const gbfsResult = gbfs(startNode, goalNode);
+    const astarResult = astar(startNode, goalNode);
+    displayCompareResult(gbfsResult, astarResult);
+    displayCompareStepLog(gbfsResult.steps, astarResult.steps);
+    await animateCompare(gbfsResult, astarResult);
+  });
+
+  document.getElementById('btnReset').addEventListener('click', () => {
+    if (animating) return;
+    resetVisuals();
+    startNode = 'A';
+    goalNode = 'J';
+    startSelect.value = 'A';
+    goalSelect.value = 'J';
+    clickMode = 0;
+    resultsArea.innerHTML = `<div class="text-slate-500 italic text-center py-8">Chọn điểm xuất phát và điểm đích, sau đó nhấn nút để chạy thuật toán.</div>`;
+    stepLog.innerHTML = `<div class="text-slate-500 italic text-center py-4">Chưa có dữ liệu.</div>`;
+    drawGraph();
+  });
+
+  function resetVisuals() {
+    pathGroup.innerHTML = '';
+    drawGraph();
+  }
+
+  // ============ TABS ============
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('.tab-content').forEach(c => c.style.display = 'none');
+      document.getElementById(btn.dataset.tab).style.display = 'block';
+    });
+  });
+
+  // ============ INITIAL DRAW ============
+  drawGraph();
+
+})();
+</script>
+</body>
+</html>
